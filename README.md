@@ -1,4 +1,36 @@
-# Auraluna Humanizer v1.0
+# Auraluna Music Humanizer — V2.0 professional foundation
+
+**Two editions:** the GitHub Pages browser studio remains a lightweight PCM WAV editor; the local professional studio runs the automatic analysis, FFmpeg mastering, independent technical checks and simultaneous 24-bit WAV/AAC M4A exports. The automatic engine is currently conservative DSP, not trained neural restoration.
+
+## Professional studio on macOS
+
+For an existing checkout:
+
+```bash
+cd auraluna-humanizer
+git pull
+brew install ffmpeg
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python server.py
+```
+
+For a fresh checkout, first run `git clone https://github.com/danydrag00-lang/auraluna-humanizer.git`. Open http://127.0.0.1:8765. Upload a track, click **Automatically Enhance Music**, then download WAV and M4A after verification. The server listens on loopback and requires a same-origin session; do not expose it through a tunnel or port forwarding. It does not accept requests from the Pages origin.
+
+Automatic mode supports FFmpeg-decodable mono/stereo audio or video inputs within 8 GiB and four hours, subject to available disk and hardware. The engine analyses decoded audio (spectral diagnostics use up to 48 kHz), measures integrated LUFS/true peak/LRA, and detects subsonic energy and near-full-scale samples. It does not classify instruments, detect AI authorship, repair clipping waveforms or certify musical naturalness. It trials a conservative subsonic filter only when a measured indicator crosses its threshold; it rejects a failed candidate, preserves a clean spectrum, and uses static gain with peak headroom. M4A AAC is requested at 256 kbps; bitrate and sample rate depend on encoder support. Both output files must pass technical checks before download.
+
+The manual restoration workflow remains available. No model weights or commercial sample assets are installed.
+
+## Research and verification
+- [Research and licence register](research/RESEARCH.md)
+- Run `python test_professional.py` for the short synthetic regression, or `python test_professional.py --hour` for the full one-hour benchmark (several GB disk space and multiple decoding passes).
+- [GitHub Actions smoke test](https://github.com/danydrag00-lang/auraluna-humanizer/actions/workflows/professional-test.yml)
+- [Verification evidence](TESTS.md)
+
+**Unimplemented requirements:** persistent/resumable jobs, crash recovery, neural/spectral repair beyond the existing manual filters, reference-audio matching, instrument classification, MIDI and stem transcription/reconstruction, perception-based QA, and persistent preference learning. Four-hour performance and subjective quality are not yet validated. No browser-based M4A export or public backend.
+
+## Earlier manual and browser editions
 
 Local audio restoration website. No paid APIs, cloud uploads, accounts, or JavaScript dependencies.
 
