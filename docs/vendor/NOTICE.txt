@@ -1,0 +1,5 @@
+MP3 encoding uses unmodified LAME JavaScript (lamejs 1.2.1), by Alex Zhukov and upstream LAME/jump3r contributors. Distributed as a separate replaceable script under the upstream LGPL terms. See LAME-LICENSE.txt, LGPL-3.0-only.txt and GPL-3.0-only.txt in this directory.
+LAME project: https://lame.sourceforge.net/
+Corresponding upstream source and build instructions: https://github.com/zhuker/lamejs/tree/582bbba6a12f981b984d8fb9e1874499fed85675
+Source archive: https://github.com/zhuker/lamejs/archive/582bbba6a12f981b984d8fb9e1874499fed85675.tar.gz
+No changes to the upstream encoder. Users may replace the separate script and debug modifications as permitted by the LGPL.
