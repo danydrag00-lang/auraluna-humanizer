@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local-only music restoration studio. Python 3.9+, FFmpeg + FFprobe."""
-import argparse, json, math, os, re, shutil, subprocess, tempfile, threading, uuid, webbrowser
+import argparse, json, math, os, re, shutil, subprocess, tempfile, threading, uuid, webbrowser, secrets, mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, unquote
@@ -9,6 +9,7 @@ ROOT=Path(__file__).resolve().parent
 WORK=Path(tempfile.mkdtemp(prefix='auraluna-humanizer-'))
 TRACKS={}; JOBS={}; LOCK=threading.Lock()
 MAX_BYTES=8*1024**3
+SESSION=secrets.token_urlsafe(32)
 PRESETS={
  'acoustic':dict(noise=18,click=0,harsh=34,warmth=24,dynamics=12,stereo=100,rumble=True,target=-20,peak=-2),
  'sleep':dict(noise=10,click=0,harsh=40,warmth=20,dynamics=8,stereo=100,rumble=True,target=-22,peak=-2),
@@ -93,7 +94,12 @@ def gain_for(m,target,peak,headroom=0):
 def render(j, t, mode, s, fmt, start):
     folder=WORK/j['id']; folder.mkdir(); src=t['path']; info=t['info']; dur=info['duration']; rate=info['rate']; ch=info['channels']; f=filters(s,ch,rate)
     try:
-        if mode=='preview':
+        if mode=='auto':
+            try: from professional import render_auto
+            except ImportError as exc: raise RuntimeError('Automatic mode requires NumPy: install requirements.txt') from exc
+            result=render_auto(j,t,folder,ff,measure,probe,update,gain_for,LOCK)
+            update(j,result=result)
+        elif mode=='preview':
             start=min(max(0,start),max(0,dur-.1)); length=min(30,dur-start)
             a=measure(j,src,[],length,start,length,'Measuring original excerpt',0,18)
             b=measure(j,src,f,length,start,length,'Measuring restored excerpt',18,42)
@@ -120,6 +126,8 @@ def render(j, t, mode, s, fmt, start):
                 if c['peak'] is None or c['peak']<=s['peak']+.01: break
                 g-=c['peak']-s['peak']+.2
             measured=probe(dest)
+            if c['peak'] is None or c['peak']>s['peak']+.01: raise RuntimeError('Export failed true-peak verification.')
+            if abs(measured['duration']-dur)>.25: raise RuntimeError('Export duration mismatch.')
             update(j,result=dict(original=a,processed=b,export=c,gain=round(g,2),target=s['target'],ceiling=s['peak'],duration=measured['duration'],rate=measured['rate'],channels=measured['channels'],peak_pass=c['peak'] is not None and c['peak']<=s['peak']+.01,files=[dest.name]))
         update(j,status='done',phase='Ready',progress=100)
     except InterruptedError: update(j,status='cancelled',phase='Cancelled'); shutil.rmtree(folder,ignore_errors=True)
@@ -133,7 +141,15 @@ class Handler(BaseHTTPRequestHandler):
         size=int(self.headers.get('Content-Length','0'))
         if not 0<size<=32768: raise ValueError('Invalid request size.')
         return json.loads(self.rfile.read(size))
+    def local_host(self):
+        port=self.server.server_address[1]
+        return self.headers.get('Host') in (f'127.0.0.1:{port}',f'localhost:{port}')
+    def authorised(self):
+        if not self.local_host(): return False
+        values=[part.strip().partition('=')[2] for part in self.headers.get('Cookie','').split(';') if part.strip().partition('=')[0]=='auraluna_session']
+        return len(values)==1 and secrets.compare_digest(values[0],SESSION)
     def safe(self):
+        if not self.authorised(): raise ValueError('Open the local studio in this browser to start a session.')
         if self.headers.get('X-Auraluna')!='local-studio': raise ValueError('Missing local studio header.')
         origin=self.headers.get('Origin')
         if origin and origin not in (f'http://{self.headers.get("Host")}',): raise ValueError('Cross-origin requests are not allowed.')
@@ -152,11 +168,12 @@ class Handler(BaseHTTPRequestHandler):
                             if not chunk: raise ValueError('Upload interrupted.')
                             out.write(chunk); remaining-=len(chunk)
                     info=probe(dest)
+                    if info['duration']>14400.5: raise ValueError('Maximum recording duration: four hours.')
                 except Exception: dest.unlink(missing_ok=True); raise
                 TRACKS[tid]=dict(path=dest,info=info,name=name); self.send_json(dict(id=tid,name=name,**info)); return
             if path=='/api/jobs':
                 d=self.body(); t=TRACKS.get(d.get('track')); mode=d.get('mode'); fmt=d.get('format','wav'); start=float(d.get('start',0))
-                if not t or mode not in ('preview','export') or fmt not in ('wav','mp3','m4a','flac') or not math.isfinite(start): raise ValueError('Invalid job.')
+                if not t or mode not in ('preview','export','auto') or fmt not in ('wav','mp3','m4a','flac') or not math.isfinite(start): raise ValueError('Invalid job.')
                 s=settings(d.get('settings',{})); jid=uuid.uuid4().hex; j=dict(id=jid,status='running',progress=0,phase='Queued',cancel=False,track=d['track']); JOBS[jid]=j
                 threading.Thread(target=render,args=(j,t,mode,s,fmt,start),daemon=True).start(); self.send_json({'id':jid}); return
             m=re.fullmatch(r'/api/jobs/([a-f0-9]{32})/cancel',path)
@@ -183,6 +200,8 @@ class Handler(BaseHTTPRequestHandler):
             partial=True
         self.send_response(206 if partial else 200); self.send_header('Content-Type',ctype); self.send_header('Accept-Ranges','bytes'); self.send_header('Content-Length',str(end-start+1)); self.send_header('Cache-Control','no-store')
         if partial: self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+        self.send_header('Cross-Origin-Resource-Policy','same-origin')
+        if path==ROOT/'index.html': self.send_header('Set-Cookie',f'auraluna_session={SESSION}; HttpOnly; SameSite=Strict; Path=/')
         if download: self.send_header('Content-Disposition',f'attachment; filename="{path.name}"')
         self.end_headers()
         try:
@@ -193,7 +212,16 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError): pass
     def do_GET(self):
         u=urlparse(self.path); path=u.path
+        if not self.local_host(): self.send_error(403); return
         if path=='/': self.file(ROOT/'index.html','text/html; charset=utf-8'); return
+        if not self.authorised(): self.send_json({'error':'Local session required'},403); return
+        m=re.fullmatch(r'/api/tracks/([a-f0-9]{32})',path)
+        if m:
+            t=TRACKS.get(m[1])
+            if t:
+                ct=mimetypes.guess_type(t['name'])[0] or 'application/octet-stream'
+                self.file(t['path'],ct,'download=1' in u.query); return
+            self.send_error(404); return
         if path=='/api/presets': self.send_json(PRESETS); return
         m=re.fullmatch(r'/api/jobs/([a-f0-9]{32})',path)
         if m:
