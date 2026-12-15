@@ -1,0 +1,22 @@
+# Auraluna Humanizer v1.0
+
+Local audio restoration website. No paid APIs, cloud uploads, accounts, or JavaScript dependencies.
+
+## Start on macOS
+1. Install Python 3.9+ and FFmpeg (including ffprobe). If using Homebrew: `brew install python ffmpeg`.
+2. Unzip the project. In Terminal type `cd ` (with a space), drag the extracted `auraluna-humanizer` folder into Terminal, and press Return.
+3. Run `python3 server.py`. The browser opens at http://127.0.0.1:8765. Keep Terminal open while using the studio.
+4. Stop with Ctrl+C. If the port is busy, run `python3 server.py --port 8766`.
+
+Windows/Linux: install Python 3.9+ and FFmpeg, ensure both are on PATH, run `python server.py` (Windows) or `python3 server.py` (Linux).
+
+## Workflow
+Import audio, choose a preset, generate a 30-second level-matched preview, switch A/B, adjust controls, export the full track, and download audio and the JSON measurement report. Preview metrics are measured before matching gain. Long recordings are streamed to disk rather than loaded into browser memory. Keep free disk space for source, previews and exports. File limit 8 GiB; mono/stereo only. WAV and FLAC preserve source sample rate; lossy exports cap it at 48 kHz.
+
+The engine uses real FFmpeg digital signal processing: optional high-pass filter, impulse restoration, adaptive spectral denoising, upper-mid/high EQ, low-mid warmth, light compression and stereo width adjustment. It measures EBU R128 loudness, calculates static gain with headroom, renders and measures the decoded export. It retries if the true-peak ceiling is exceeded, and flags any failure. It does not use heavy compression to force the target.
+
+## Limitations
+Restoration, not source separation or generative AI. Cannot reliably reconstruct incorrect notes, timing, mechanical phrasing, separated instruments, or fix all existing distortion. Noise reduction may remove intentional ambience. Test different sections by ear. Very short/silent audio may not have measurable loudness. Long tracks require CPU time and disk space. Normal shutdown deletes temporary files; abnormal termination may leave files in the OS temporary directory (prefix `auraluna-humanizer-`). Localhost only: do not expose this development server publicly.
+
+## Architecture
+index.html owns UI state and playback; server.py validates inputs, runs FFmpeg, manages jobs, verifies exports and streams files. Disk-based processing was chosen over whole-file browser decoding for long tracks.
