@@ -13,7 +13,10 @@ The existing browser edition remains a lightweight offline-in-browser option. Fu
 - librosa: https://github.com/librosa/librosa/blob/main/LICENSE.md — candidate for spectral/chroma/tempo features, permissive source; ambiguous results must be labelled.
 - Essentia: https://essentia.upf.edu/documentation.html and https://essentia.upf.edu/models.html — MIR candidate, many MTG weights are CC BY-NC-SA; exclude these from commercial workflow unless licensed.
 - ViSQOL: https://github.com/google/visqol — Apache-2.0 source; reference-dependent audio similarity, not proof of musical realism or improvement from a degraded reference.
-- LANDR, neural enhancement, psychoacoustic evaluation, acoustic sample licensing, SciPy/NumPy and ONNX/PyTorch model deployment: further detailed evaluation required before integration. No external models/samples bundled.
+- LANDR reference mastering: https://support.landr.com/hc/en-us/articles/360049844534-What-is-reference-mastering — comparative tonal and dynamic balance, not melody copying. Proprietary service; not used.
+- SciPy ShortTimeFFT: https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.ShortTimeFFT.html — suitable overlap-aware STFT/iSTFT; validate reconstruction before spectral editing. NumPy FFT is implemented for analysis; SciPy is a future processing candidate.
+- ITU-R BS.1116: https://www.itu.int/rec/R-REC-BS.1116/ — controlled blind assessment of small audible impairments; subjective quality gate, not a synthetic algorithm score.
+- Neural enhancement, acoustic sample licensing and ONNX/PyTorch model deployment: further detailed evaluation required before integration. No external models/samples bundled.
 
 ## Chosen initial architecture
 1. Analysis: streaming whole-file audio inspection and EBU loudness/true peak; report measurements and suspected defects separately.
