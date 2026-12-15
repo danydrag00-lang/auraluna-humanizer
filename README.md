@@ -60,3 +60,7 @@ Publish `main` / `/docs` from Settings → Pages → Deploy from a branch. The s
 
 ### Long-form verification
 Synthetic stereo DSP core test: 5,000 frames, whole vs 137-frame chunks, maximum difference 0. 24-bit dithered quantization maximum absolute error 1.64e-7. One-hour 48 kHz stereo WAV payload header: 1,036,800,000 bytes. These are algorithm tests, not an hour-long browser stress test or proof of subjective professional sound. The browser edition measures sample peak and RMS, not true peak or LUFS. For a studio-quality assessment, compare against the original and a reference track at equal loudness.
+
+
+### Browser V1.3 — volume and balance
+Output gain −30 to +6 dB, optional RMS normalization before gain, manual stereo balance, optional automatic channel RMS balancing (attenuate louder side by up to 6 dB), bass/mid/treble EQ and 0–30 second continuous fades. New controls default to neutral, with normalization off so volume reduction is not undone. Existing peak protection applies. A/B matching is optional; disable it to audition the actual level change. Stereo balance measures the whole processed mix and does not isolate instruments. Synthetic tests: −6 dB gain ≈0.501187, 6 dB channel imbalance corrected within 0.03 dB, fade endpoints zero, 10-second multi-chunk encoded PCM length 480044 bytes using a memory Blob shim. Browser UI and long-file disk storage path not independently retested.
