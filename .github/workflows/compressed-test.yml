@@ -1,0 +1,22 @@
+name: Compressed audio smoke test
+on:
+  push:
+    paths:
+      - 'docs/compressed.js'
+      - 'docs/vendor/lame.min.js'
+      - 'tests/compressed-smoke.cjs'
+      - '.github/workflows/compressed-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: node tests/compressed-smoke.cjs
