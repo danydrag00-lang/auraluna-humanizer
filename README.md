@@ -20,3 +20,7 @@ Restoration, not source separation or generative AI. Cannot reliably reconstruct
 
 ## Architecture
 index.html owns UI state and playback; server.py validates inputs, runs FFmpeg, manages jobs, verifies exports and streams files. Disk-based processing was chosen over whole-file browser decoding for long tracks.
+
+
+## Online browser edition (GitHub Pages)
+Publish `main` / `/docs` from Settings → Pages → Deploy from a branch. The static website performs audio decoding and restoration in the browser, not on a GitHub server. Supports browser-decodable mono/stereo tracks up to 10 minutes and 150 MB, with 16-bit PCM WAV export, RMS/sample peak metrics and A/B playback. The local Python/FFmpeg edition remains separate for longer tracks, LUFS/true-peak measurement and other export formats. Browser edition has not yet been end-to-end tested. No paid APIs or external uploads.
