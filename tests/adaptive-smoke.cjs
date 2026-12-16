@@ -1,0 +1,7 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict'),w={};
+new Function('window',fs.readFileSync('docs/adaptive.js','utf8'))(w);
+new Function('window',fs.readFileSync('docs/long-form.js','utf8'))(w);
+const A=w.AuralunaAdaptive,L=w.AuralunaLong,rate=16000,frames=24*rate;
+function source(hum=false){return {rate,frames,ch:1,duration:24,async get(i,n){return [Float32Array.from({length:n},(_,j)=>{let t=(i+j)/rate,b=Math.floor(t/2),f=[220,277,330,392][b%4],amp=b%2?.13:.055;return amp*Math.sin(2*Math.PI*f*t)+amp*.2*Math.sin(4*Math.PI*f*t)+(hum?.009*Math.sin(2*Math.PI*50*t)+.006*Math.sin(2*Math.PI*100*t):0)})]}}}
+(async()=>{let a=await A.analyse(source(true)),s={peak:-3,level:-23,tone:{enabled:true},vibration:{enabled:true,overall:100,hum:100,low:100,preserve:90}},p=A.plan(a,s,rate,true);assert(p.hum.some(x=>x.hz===50));assert(p.hum.some(x=>x.hz===100));let clean=await A.analyse(source(false));assert.equal(A.plan(clean,s,rate,true).hum.length,0);let r=await A.enhance(source(true),s,L.process,L.readWav,()=>{},()=>{},true);assert.equal(r.frames,frames);assert(r.adaptiveReport.retained.passed);assert(r.adaptiveReport.retained.hum.length>0,JSON.stringify(r.adaptiveReport));console.log(JSON.stringify(r.adaptiveReport.retained));await r.remove();console.log('PASS: clean control, hum detection, decoded output and duration')})().catch(e=>{console.error(e);process.exitCode=1});
