@@ -35,7 +35,9 @@ def settings(raw):
         out[k]=max(low,min(high,v))
     out['rumble']=bool(raw.get('rumble',True))
     from tone_smoothing import settings as tone_settings
-    out['smoothing']=tone_settings(raw.get('smoothing',{})); return out
+    out['smoothing']=tone_settings(raw.get('smoothing',{}))
+    from vibration_removal import settings as vibration_settings
+    out['vibration']=vibration_settings(raw.get('vibration',{})); return out
 
 def filters(s, channels, rate):
     f=[]
@@ -96,20 +98,22 @@ def gain_for(m,target,peak,headroom=0):
 def render(j, t, mode, s, fmt, start):
     folder=WORK/j['id']; folder.mkdir(); src=t['path']; info=t['info']; dur=info['duration']; rate=info['rate']; ch=info['channels']; f=filters(s,ch,rate)
     try:
-        tone_report=None
-        if mode!='auto' and s['smoothing']['enabled']:
+        tone_report=None;vibration_report=None
+        if mode!='auto' and (s['smoothing']['enabled'] or s['vibration']['enabled']):
             from professional import scan
             from tone_smoothing import build
             st=min(max(0,start),max(0,dur-.1)) if mode=='preview' else 0
             ln=min(30,dur-st) if mode=='preview' else None
-            a_tone=scan(j,src,info,update,LOCK,'Analysing tonal balance',0,10,start=st,length=ln,collect_tone=True)
-            tf,tone_report=build(a_tone.pop('tone_rows'),rate,s['smoothing'],folder/'tone_commands.txt')
-            # Apply tone controls after existing restoration. Manual settings are intentional.
-            f+=tf
+            a_tone=scan(j,src,info,update,LOCK,'Analysing tonal balance',0,10,start=st,length=ln,collect_tone=s['smoothing']['enabled'],collect_vibration=s['vibration']['enabled'])
+            if s['smoothing']['enabled']:
+                tf,tone_report=build(a_tone.pop('tone_rows'),rate,s['smoothing'],folder/'tone_commands.txt');f+=tf
+            if s['vibration']['enabled']:
+                from vibration_removal import build as build_vibration
+                vf,vibration_report=build_vibration(a_tone['vibration'],rate,s['vibration'],folder/'vibration_commands.txt',False);f+=vf
         if mode=='auto':
             try: from professional import render_auto
             except ImportError as exc: raise RuntimeError('Automatic mode requires NumPy: install requirements.txt') from exc
-            result=render_auto(j,t,folder,ff,measure,probe,update,gain_for,LOCK,s['smoothing'])
+            result=render_auto(j,t,folder,ff,measure,probe,update,gain_for,LOCK,s['smoothing'],s['vibration'])
             update(j,result=result)
         elif mode=='preview':
             start=min(max(0,start),max(0,dur-.1)); length=min(30,dur-start)
@@ -143,6 +147,9 @@ def render(j, t, mode, s, fmt, start):
             update(j,result=dict(original=a,processed=b,export=c,gain=round(g,2),target=s['target'],ceiling=s['peak'],duration=measured['duration'],rate=measured['rate'],channels=measured['channels'],peak_pass=c['peak'] is not None and c['peak']<=s['peak']+.01,files=[dest.name]))
         if mode!='auto' and tone_report is not None:
             j['result']['tone_smoothing']=tone_report
+        if mode!='auto' and vibration_report is not None:
+            j['result']['vibration_removal']=vibration_report
+        (folder/'vibration_commands.txt').unlink(missing_ok=True)
         (folder/'tone_commands.txt').unlink(missing_ok=True)
         update(j,status='done',phase='Ready',progress=100)
     except InterruptedError: update(j,status='cancelled',phase='Cancelled'); shutil.rmtree(folder,ignore_errors=True)
