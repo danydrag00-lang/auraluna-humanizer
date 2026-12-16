@@ -1,14 +1,16 @@
 """Content-aware conservative restoration; no note reconstruction or artistic scores."""
 import math, subprocess, shutil
 import numpy as np
+import tone_smoothing as tone
 
 
-def scan(job, path, info, update, lock, phase, lo, hi):
+def scan(job, path, info, update, lock, phase, lo, hi, start=0, length=None, collect_tone=False):
     """Decode every sample in bounded windows. FFT is a diagnostic, not an instrument classifier."""
     rate=min(info['rate'],48000); ch=info['channels']; block=rate
     total=0; energy=np.zeros(ch); cross=0.; peak=0.; clip=0; sub=0.; spectral=0.; high=0.; suspect=[]; quiet=0; windows=0
     win=np.hanning(block)[:,None]; hz=np.fft.rfftfreq(block,1/rate)
-    args=['ffmpeg','-v','error','-xerror','-nostdin','-i',str(path),'-map','0:a:0','-vn','-sn','-dn','-ar',str(rate),'-ac',str(ch),'-f','f32le','pipe:1']
+    rows=[]
+    args=['ffmpeg','-v','error','-xerror','-nostdin']+(['-ss',str(start)] if start else [])+['-i',str(path),'-map','0:a:0','-vn','-sn','-dn']+(['-t',str(length)] if length is not None else [])+['-ar',str(rate),'-ac',str(ch),'-f','f32le','pipe:1']
     update(job,phase=phase,progress=lo)
     with lock:
         if job.get('cancel'): raise InterruptedError('Cancelled')
@@ -29,13 +31,14 @@ def scan(job, path, info, update, lock, phase, lo, hi):
             sub+=plow; spectral+=ptotal; high+=phigh; windows+=1
             rms=float(np.sqrt(e.sum()/(n*ch)))
             if rms<1e-4: quiet+=1
+            if collect_tone:rows.append([20*math.log10(max(rms,1e-12))]+[10*math.log10(max(v/max(ptotal,1e-30),1e-12)) for v in tone.band_power(power,hz)])
             # Candidate intervals are diagnostics only, not confirmed artistic defects.
             flags=[]
             if hits: flags.append('near_full_scale_samples')
             if ptotal>0 and plow/ptotal>.03 and rms>1e-4: flags.append('sub_20_hz_energy')
             if flags and len(suspect)<3000: suspect.append({'start':round(total/rate,3),'end':round((total+n)/rate,3),'indicators':flags})
             total+=n
-            if windows%4==0: update(job,progress=round(lo+(hi-lo)*min(1,total/max(1,info['duration']*rate)),2))
+            if windows%4==0: update(job,progress=round(lo+(hi-lo)*min(1,total/max(1,(length if length is not None else info['duration'])*rate)),2))
         if p.wait(): raise RuntimeError('Full-track decode failed')
         if job.get('cancel'): raise InterruptedError('Cancelled')
     finally:
@@ -48,7 +51,7 @@ def scan(job, path, info, update, lock, phase, lo, hi):
     if ch==2 and min(energy)>0:
         corr=max(-1.,min(1.,cross/math.sqrt(float(energy[0]*energy[1])))); imbalance=db(math.sqrt(float(energy[0]/energy[1])))
     update(job,progress=hi)
-    return dict(frames=total,analysis_rate=rate,duration=total/rate,rms=db(rms),sample_peak=db(peak),near_full_scale_samples=clip,sub20_fraction=sub/spectral if spectral else 0.,high_band_fraction=high/spectral if spectral else 0.,stereo_correlation=corr,channel_imbalance_db=imbalance,quiet_windows=quiet,windows=windows,defect_indicators=suspect,indicator_map_capped=len(suspect)==3000)
+    return dict(frames=total,analysis_rate=rate,duration=total/rate,rms=db(rms),sample_peak=db(peak),near_full_scale_samples=clip,sub20_fraction=sub/spectral if spectral else 0.,high_band_fraction=high/spectral if spectral else 0.,stereo_correlation=corr,channel_imbalance_db=imbalance,quiet_windows=quiet,windows=windows,defect_indicators=suspect,indicator_map_capped=len(suspect)==3000,tone_profile=tone.profile(rows),tone_rows=rows)
 
 
 def plan(a,loud):
@@ -76,28 +79,38 @@ def verify(source, measured, loud, expected_rate, info, peak=-2., codec='wav'):
     return failures
 
 
-def render_auto(job, track, folder, ff, measure, probe, update, gain_for, lock):
+def render_auto(job, track, folder, ff, measure, probe, update, gain_for, lock, smoothing=None):
     src=track['path']; info=track['info']; dur=info['duration']; rate=info['rate']; ch=info['channels']; peak=-2.
     if dur>14400.5: raise ValueError('Automatic mode supports up to four hours.')
     need=int(dur*rate*ch*3+dur*32000+64*1024**2)
     if shutil.disk_usage(folder).free<need: raise RuntimeError('Insufficient disk space for canonical WAV and M4A.')
-    a=scan(job,src,info,update,lock,'Analysing complete source',0,12); a['channels']=ch
+    a=scan(job,src,info,update,lock,'Analysing complete source',0,12,collect_tone=bool(smoothing and smoothing['enabled'])); a['channels']=ch
+    rows=a.pop('tone_rows')
     loud=measure(job,src,[],dur,0,None,'Measuring original LUFS and true peak',12,23)
     if loud['lufs'] is None or loud['peak'] is None: raise RuntimeError('Source loudness is unavailable or silent.')
-    chain,target,reasons=plan(a,loud); attempts=[]; wav=folder/'restored.wav'; m4a=folder/'restored.m4a'
+    chain,target,reasons=plan(a,loud); tone_report={'applied':False,'reason':'Smoothing not enabled.'}
+    if smoothing and smoothing['enabled']:
+        tf,tone_report=tone.build(rows,rate,smoothing,folder/'tone_commands.txt',automatic=True)
+        chain+=tf
+        reasons.append('Adaptive tone smoothing: '+('trial candidate; independently check spectrum and dynamics.' if tf else tone_report.get('reason','No corrections.')))
+    attempts=[]; wav=folder/'restored.wav'; m4a=folder/'restored.m4a'
     candidates=[chain,[]] if chain else [[]]
     for i,f in enumerate(candidates):
         base=23+i*25 if chain else 23; span=25 if chain else 50
         b=measure(job,src,f,dur,0,None,'Measuring candidate',base,base+span*.25) if f else loud
         gain=gain_for(b,target,peak,.25)
         ff(job,src,f+[f'volume={gain:.6f}dB'],wav,dur,phase='Rendering canonical 24-bit WAV',lo=base+span*.25,hi=base+span*.6,codec=['-ar',str(rate),'-c:a','pcm_s24le','-rf64','auto'])
-        wi=probe(wav); w=scan(job,wav,wi,update,lock,'Independently decoding WAV',base+span*.6,base+span*.83)
+        wi=probe(wav); w=scan(job,wav,wi,update,lock,'Independently decoding WAV',base+span*.6,base+span*.83,collect_tone=bool(smoothing and smoothing['enabled']));w.pop('tone_rows',None)
         wl=measure(job,wav,[],dur,0,None,'Independently measuring WAV true peak',base+span*.83,base+span)
         fail=verify(a,w,wl,rate,wi,peak)
-        if f and w['sub20_fraction']>a['sub20_fraction']*.85: fail.append('subsonic indicator did not improve sufficiently')
+        if any(x.startswith('highpass=') for x in f) and w['sub20_fraction']>a['sub20_fraction']*.85: fail.append('subsonic indicator did not improve sufficiently')
+        if f and tone_report['applied']:fail.extend(tone.fidelity(a,w))
         attempts.append({'filters':f,'gain_db':gain,'measurements':wl,'failures':fail})
         if not fail: break
     else: raise RuntimeError('No WAV candidate passed: '+str(attempts))
+    tone_report['retained']=bool(f and tone_report['applied']);tone_report['rolled_back']=bool(tone_report['applied'] and not f)
+    if tone_report['rolled_back']:reasons.append('Smoothing candidate rejected; original-spectrum fallback retained.')
+    (folder/'tone_commands.txt').unlink(missing_ok=True)
     # Encode AAC from the canonical master, never from independently restored source sections.
     ar=min(rate,48000); mfail=[]; mg=0.
     for i in range(3):
@@ -109,4 +122,4 @@ def render_auto(job, track, folder, ff, measure, probe, update, gain_for, lock):
         if ml['peak'] is not None and ml['peak']>peak: mg-=ml['peak']-peak+.2
         else: break
     if mfail: raise RuntimeError('M4A failed independent validation: '+', '.join(mfail))
-    return dict(original=loud,processed=b,export=wl,m4a=ml,gain=gain,target=target,ceiling=peak,duration=w['duration'],rate=rate,channels=ch,peak_pass=True,files=[wav.name,m4a.name],analysis=a,wav_analysis=w,m4a_analysis=m,plan=reasons,attempts=attempts,m4a_gain_db=mg,qa='Technical checks passed; artistic quality and note preservation require listening. No instrument classification or neural reconstruction.')
+    return dict(original=loud,processed=b,export=wl,m4a=ml,gain=gain,target=target,ceiling=peak,duration=w['duration'],rate=rate,channels=ch,peak_pass=True,files=[wav.name,m4a.name],analysis=a,wav_analysis=w,m4a_analysis=m,plan=reasons,attempts=attempts,m4a_gain_db=mg,tone_smoothing=tone_report,qa='Technical checks passed; artistic quality and note preservation require listening. No instrument classification or neural reconstruction.')
