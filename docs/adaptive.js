@@ -20,7 +20,7 @@ async function analyse(source,progress=()=>{},check=()=>{}){
  for(let start=0;start<frames;start+=rate){
   check();const n=Math.min(rate,frames-start),a=await source.get(start,n),index=Math.floor(start/rate);let energy=0;
   for(let i=0;i<n;i++){for(let c=0;c<ch;c++){const x=a[c][i];if(!Number.isFinite(x))throw Error('Non-finite audio sample');energy+=x*x;peak=Math.max(peak,Math.abs(x))}if(ch===2){ll+=a[0][i]**2;rr+=a[1][i]**2;lr+=a[0][i]*a[1][i]}}
-  sq+=energy;nAll+=n*ch;const rms=db(energy/(n*ch));if(rms<-65||n<rate*.75){quiet++;rows.push({rms,bands:null});continue}
+  sq+=energy;nAll+=n*ch;const rms=db(energy/(n*ch));if(rms<-65||n<rate*.75){quiet++;rows.push({rms,bands:null});if(index%4===0){progress(start/frames);await tick()}continue}
   // Short broadband FFT per channel; low-frequency FFT spans the whole second.
   const N=8192,lowN=2048,wide=new Float64Array(N/2+1),low=new Float64Array(lowN/2+1);
   for(let c=0;c<ch;c++){
@@ -29,7 +29,7 @@ async function analyse(source,progress=()=>{},check=()=>{}){
    const wp=fft(b),lp=fft(lo);for(let j=0;j<wide.length;j++)wide[j]+=wp[j];for(let j=0;j<low.length;j++)low[j]+=lp[j];
   }
   const lt=low.reduce((x,y)=>x+y,0);const bands=bandEnergy(wide,rate,N);let below=0;for(let j=1;j<20;j++)below+=low[j];sub+=below;all+=lt;
-  rows.push({rms,bands});count++;
+  const lowBands=BANDS.slice(0,3).map(([lo,hi])=>{let e=0;for(let f=lo;f<hi;f++)e+=low[f];return e/Math.max(lt,1e-20)}),lineParts={};for(const f of MAINS){lineParts[f]=BANDS.slice(0,3).map(([lo,hi])=>{let e=0;for(let j=Math.max(lo,f-4);j<Math.min(hi,f+5);j++)e+=low[j];return e/Math.max(lt,1e-20)})}rows.push({rms,bands,lowBands,lineParts});count++;
   for(let j=0;j<low.length;j++)meanLow[j]+=low[j]/Math.max(lt,1e-20);
   for(const f of MAINS){const q=lowLine(low,f),fraction=q.center/Math.max(lt,1e-20);lineEnergy.set(f,lineEnergy.get(f)+fraction);if(q.prom>=18&&fraction>=.00015&&fraction<=.10&&q.center>=.8*low.slice(f-4,f+5).reduce((x,y)=>x+y,0))lineHits.get(f).push({index,fraction,prom:q.prom})}
   // 10 ms linked and stereo-difference envelope modulation, heuristic only.
@@ -59,7 +59,15 @@ function plan(a,s,rate,automatic=true){
  return {filters,level:gains.map(x=>x[7]),hum,rumble:vibOn&&get(v,'low',55)>0&&a.sub20>.03,transition:get(t,'transition',35),transient:!automatic&&toneOn?get(t,'transient',10):0,applied:filters.length>0||gains.some(x=>Math.abs(x[7])>.08)||vibOn&&get(v,'low',55)>0&&a.sub20>.03};
 }
 function verify(a,b,p){
- const fail=[],measurements=[];for(let k=0;k<7;k++)if(a.median[k]>-28&&b.median[k]-a.median[k]<-4)fail.push('Excessive loss in musical band '+(k+1));
+ const fail=[],measurements=[];for(let k=0;k<7;k++){
+ if(a.median[k]<=-28||b.median[k]-a.median[k]>=-4)continue;
+ const [lo,hi]=BANDS[k],targets=p.hum.filter(x=>x.hz>=lo&&x.hz<hi);
+ if(k>=3||!targets.length){fail.push('Excessive loss in musical band '+(k+1));continue}
+ // Compare each active window's non-target energy in this band, excluding only ±4 Hz around supported hum.
+ const delta=[];for(let i=0;i<a.rows.length;i++){const x=a.rows[i],y=b.rows[i];if(!x.lowBands||!y?.lowBands)continue;const protectedBand=row=>Math.max(0,row.lowBands[k]-targets.reduce((sum,c)=>sum+(row.lineParts[c.hz]?.[k]||0),0));const v=protectedBand(x),u=protectedBand(y);if(v>.0005)delta.push(db((u+1e-20)/(v+1e-20)))}
+ if(delta.length&&(quant(delta,.1)<-3||quant(delta,.5)<-2)){fail.push('Excessive loss outside targeted lines in band '+(k+1))}
+ else measurements.push({band:k+1,protectedWindows:delta.length,protectedP10Db:delta.length?+quant(delta,.1).toFixed(2):null,note:'Target lines excluded from band check; other partial checks retained'});
+ }
  const old=a.levels.p80-a.levels.p20,now=b.levels.p80-b.levels.p20;if(Math.abs(now-old)>3)fail.push('Dynamic spread changed excessively');
  if(a.stereoCorrelation!==null&&b.stereoCorrelation!==null&&Math.abs(a.stereoCorrelation-b.stereoCorrelation)>.12)fail.push('Stereo correlation changed excessively');
  if(p.rumble&&b.sub20>a.sub20*.85)fail.push('Subsonic energy did not improve');
