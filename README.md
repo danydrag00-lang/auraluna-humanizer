@@ -1,4 +1,6 @@
-# Auraluna Music Humanizer — V2.0 professional foundation
+# Auraluna Music Humanizer — V2.2
+
+**Online browser editor:** https://danydrag00-lang.github.io/auraluna-humanizer/ (when Pages is enabled). **Professional local editor:** http://127.0.0.1:8791/ after starting this repository's server. Ports 8765 and 8766 are reserved for other studio projects. The online edition is not the Python server; advanced automatic correction requires the local edition.
 
 **Two editions:** the GitHub Pages browser studio remains a lightweight PCM WAV editor; the local professional studio runs the automatic analysis, FFmpeg mastering, independent technical checks and simultaneous 24-bit WAV/AAC M4A exports. The automatic engine is currently conservative DSP, not trained neural restoration.
 
@@ -16,7 +18,7 @@ python -m pip install -r requirements.txt
 python server.py
 ```
 
-For a fresh checkout, first run `git clone https://github.com/danydrag00-lang/auraluna-humanizer.git`. Open http://127.0.0.1:8765. Upload a track, click **Automatically Enhance Music**, then download WAV and M4A after verification. The server listens on loopback and requires a same-origin session; do not expose it through a tunnel or port forwarding. It does not accept requests from the Pages origin.
+For a fresh checkout, first run `git clone https://github.com/danydrag00-lang/auraluna-humanizer.git`. Open http://127.0.0.1:8791. Upload a track, click **Automatically Enhance Music**, then download WAV and M4A after verification. The server listens on loopback and requires a same-origin session; do not expose it through a tunnel or port forwarding. It does not accept requests from the Pages origin.
 
 Automatic mode supports FFmpeg-decodable mono/stereo audio or video inputs within 8 GiB and four hours, subject to available disk and hardware. The engine analyses decoded audio (spectral diagnostics use up to 48 kHz), measures integrated LUFS/true peak/LRA, and detects subsonic energy and near-full-scale samples. It does not classify instruments, detect AI authorship, repair clipping waveforms or certify musical naturalness. It trials a conservative subsonic filter only when a measured indicator crosses its threshold; it rejects a failed candidate, preserves a clean spectrum, and uses static gain with peak headroom. M4A AAC is requested at 256 kbps; bitrate and sample rate depend on encoder support. Both output files must pass technical checks before download.
 
@@ -37,8 +39,8 @@ Local audio restoration website. No paid APIs, cloud uploads, accounts, or JavaS
 ## Start on macOS
 1. Install Python 3.9+ and FFmpeg (including ffprobe). If using Homebrew: `brew install python ffmpeg`.
 2. Unzip the project. In Terminal type `cd ` (with a space), drag the extracted `auraluna-humanizer` folder into Terminal, and press Return.
-3. Run `python3 server.py`. The browser opens at http://127.0.0.1:8765. Keep Terminal open while using the studio.
-4. Stop with Ctrl+C. If the port is busy, run `python3 server.py --port 8766`.
+3. Run `python3 server.py`. The browser opens at http://127.0.0.1:8791. Keep Terminal open while using the studio.
+4. Stop with Ctrl+C. If the port is busy, run `python3 server.py --port 8792`.
 
 Windows/Linux: install Python 3.9+ and FFmpeg, ensure both are on PATH, run `python server.py` (Windows) or `python3 server.py` (Linux).
 
@@ -74,3 +76,6 @@ The local Python edition now offers 9 tonal presets, 7 manual frequency gains an
 
 ## V2.2 · Section 28: vibration and resonance (local edition)
 Research: FFmpeg parametric EQ and asendcmd (https://ffmpeg.org/ffmpeg-filters.html); Audacity narrow-notch guidance (https://manual.audacityteam.org/man/notch_filter.html); HPSS and its limitations on attacks and vibrato (https://librosa.org/doc/latest/auto_tutorials/03-advanced/plot_hprss.html and https://link.springer.com/article/10.1186/s13636-014-0026-5). Chosen approach: bounded narrow peaking attenuation with continuous filter state rather than hard notches, broad spectral subtraction, or HPSS removal of entire components. One-second FFTs track mains-like 50/60 Hz families, persistent lines, relative energy, quieter-window coverage, and timestamps. Ten-millisecond envelopes provide periodic amplitude/stereo indicators. Confidence labels are heuristics, not probabilities. Automatic mode applies only a multi-line mains-like pattern with sufficient persistence and level variation; manual review can permit shallow ambiguous line cuts. Independent decoded WAV target-line reduction, off-target partial checks, spectral/dynamic checks and existing true-peak/duration/stereo checks reject failed candidates and fall back to tone-only or original-spectrum mastering. Modulation indicators are not pitch estimates; artificial versus natural vibrato, mixed-source identification, phase reconstruction, dereverberation, spectral subtraction, HPSS and pitch correction remain unimplemented. No guarantee of removing all AI artifacts. Test fixtures use synthetic tones; real acoustic listening and four-hour validation are still required. Static browser edition unchanged.
+
+### Browser edition v1.6
+The online editor includes manual seven-band tone controls and opt-in narrow 50/60 Hz hum attenuation (fundamental plus first two harmonics). These are not the local adaptive detection, verification and rollback engine. The browser edition retains its existing two-hour/RIFF/storage limits and browser-dependent AAC support. Professional features use port 8791. No other studio server is modified.

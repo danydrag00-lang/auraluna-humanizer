@@ -244,6 +244,7 @@ class Handler(BaseHTTPRequestHandler):
                 ct=mimetypes.guess_type(t['name'])[0] or 'application/octet-stream'
                 self.file(t['path'],ct,'download=1' in u.query); return
             self.send_error(404); return
+        if path=='/api/identity': self.send_json({'application':'auraluna-humanizer','edition':'professional','version':'2.2','port':self.server.server_address[1]}); return
         if path=='/api/presets': self.send_json(PRESETS); return
         m=re.fullmatch(r'/api/jobs/([a-f0-9]{32})',path)
         if m:
@@ -257,9 +258,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--port',type=int,default=8765); p.add_argument('--no-browser',action='store_true'); args=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('--port',type=int,default=8791); p.add_argument('--no-browser',action='store_true'); args=p.parse_args()
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'): raise SystemExit('Install FFmpeg first (Mac: brew install ffmpeg).')
-    http=ThreadingHTTPServer(('127.0.0.1',args.port),Handler); url=f'http://127.0.0.1:{args.port}'
+    try:
+        http=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
+    except OSError as exc:
+        raise SystemExit(f'Humanizer cannot bind port {args.port}: {exc}. No browser was opened. Choose an unused port with --port; do not use the Instrumental Studio ports 8765 or 8766.')
+    url=f'http://127.0.0.1:{args.port}'
     print(f'Auraluna Humanizer — {url}\nLocal audio stays on this computer. Ctrl+C to stop. Temporary files are cleared on normal exit.',flush=True)
     if not args.no_browser: threading.Timer(.3,lambda:webbrowser.open(url)).start()
     try: http.serve_forever()
