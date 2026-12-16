@@ -86,10 +86,10 @@ async function enhance(source,s,process,readWav,progress,check,automatic=true){
   check();const q=candidates[i],lo=22+i*78/candidates.length,span=78/candidates.length;
   try{
    result=await process(source,{...base,rumble:base.rumble||q.rumble,rumbleHz:q.rumble?18:base.rumbleHz,adaptivePlan:q},(n,msg)=>progress(lo+n/100*span*.72,msg),check);
-   const decoded=await readWav(result.file),b=await analyse(decoded,n=>progress(lo+span*(.72+.27*n),'Checking retained spectral detail'),check),verification=verify(a,b,q);
+   const decoded=result.pcmSource||await readWav(result.file),b=await analyse(decoded,n=>progress(lo+span*(.72+.27*n),'Checking retained spectral detail'),check),verification=verify(a,b,q);
    if(result.frames!==source.frames||result.rate!==source.rate||result.ch!==source.ch)verification.failures.push('Duration or audio format changed');
    report.attempts.push({hum:q.hum,rumble:q.rumble,filterCount:q.filters.length,verification});
-   if(!automatic||!verification.failures.length){report.retained={hum:q.hum,rumble:q.rumble,filterCount:q.filters.length,rollback:i>0,passed:!verification.failures.length};result.adaptiveReport=report;progress(100,'Verification complete');return result}
+   if(!automatic||!verification.failures.length){report.verificationSource=result.pcmSource?'streamed enhanced PCM before lossy encoding':'decoded WAV';report.retained={hum:q.hum,rumble:q.rumble,filterCount:q.filters.length,rollback:i>0,passed:!verification.failures.length};result.adaptiveReport=report;progress(100,'Verification complete');return result}
    await result.remove();result=null;
   }catch(e){if(result){await result.remove();result=null}check();report.attempts.push({error:String(e.message)});if(i===candidates.length-1)throw e}
  }

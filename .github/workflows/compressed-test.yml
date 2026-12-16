@@ -7,6 +7,7 @@ on:
       - 'docs/long-form.js'
       - 'docs/index.html'
       - 'tests/adaptive-smoke.cjs'
+      - 'tests/compact-smoke.cjs'
       - 'docs/vendor/lame.min.js'
       - 'tests/compressed-smoke.cjs'
       - '.github/workflows/compressed-test.yml'
@@ -25,3 +26,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: node tests/compressed-smoke.cjs
       - run: node tests/adaptive-smoke.cjs
+      - run: node tests/compact-smoke.cjs
