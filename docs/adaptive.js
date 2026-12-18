@@ -78,9 +78,12 @@ function verify(a,b,p){
 function baseSettings(s){return {...s,noise:0,harsh:0,warmth:0,dynamics:0,stereo:100,bass:0,mid:0,treble:0,rumble:false,autoBalance:false,normalize:false,balance:0,volumeDb:0,fadeIn:0,fadeOut:0,retune:false,humRoot:0,...Object.fromEntries(BANDS.map((_,i)=>['band'+i,0]))}}
 function excerpt(source,start,seconds=30){const offset=Math.max(0,Math.min(source.frames-1,Math.round(start*source.rate))),frames=Math.min(source.frames-offset,Math.round(seconds*source.rate));return {rate:source.rate,ch:source.ch,frames,duration:frames/source.rate,get:(i,n)=>source.get(offset+i,n)}}
 async function enhance(source,s,process,readWav,progress,check,automatic=true){
- let report={version:'browser-v2.2',mode:automatic?'automatic':'manual adaptive',limitations:['Heuristic interference detection, not instrument classification.','Pitch, vibrato, phase and dereverberation are not reconstructed.','Spectral checks are not proof of artistic fidelity.','Sample peak only; no true-peak/LUFS certification.'],attempts:[]};
+ let report={version:'browser-v2.3.1',mode:automatic?'automatic':'manual adaptive',limitations:['Heuristic interference detection, not instrument classification.','Pitch, vibrato, phase and dereverberation are not reconstructed.','Spectral checks are not proof of artistic fidelity.','Sample peak only; no true-peak/LUFS certification.'],attempts:[]};
  let a=await analyse(source,p=>progress(p*22,'Scanning complete recording'),check),p=plan(a,s,source.rate,automatic);report.diagnostics={candidates:a.candidates,modulation:a.modulation,stereoModulation:a.stereoModulation,activeWindows:a.activeWindows,sub20:a.sub20};
- let base=automatic?baseSettings(s):{...s,retune:false};let candidates=[p];if(automatic&&p.hum.length)candidates.push({...p,filters:p.filters.filter(f=>!p.hum.some(c=>c.hz===f.f)),hum:[]});if(automatic)candidates.push({filters:[],level:[],hum:[],rumble:false,applied:false});
+ // Keep the reference neutral, but retain the user's mix across all automatic retries.
+ let base={...s,retune:false};
+ if(automatic) base.humRoot=0; // Only use measured hum lines in automatic mode.
+ let candidates=[p];if(automatic&&p.hum.length)candidates.push({...p,filters:p.filters.filter(f=>!p.hum.some(c=>c.hz===f.f)),hum:[]});if(automatic)candidates.push({filters:[],level:[],hum:[],rumble:false,applied:false});
  let result=null;
  for(let i=0;i<candidates.length;i++){
   check();const q=candidates[i],lo=22+i*78/candidates.length,span=78/candidates.length;
